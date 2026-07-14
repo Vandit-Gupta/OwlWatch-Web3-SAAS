@@ -1,0 +1,75 @@
+version: "3.8"
+
+services:
+  backend:
+    build: ./dp-uptime-backend
+    ports:
+      - "5000:5000"
+    env_file: ./dp-uptime-backend/.env
+    environment:
+      - NODE_ENV=production
+    depends_on:
+      - mongo
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  hub:
+    build: ./Hub
+    ports:
+      - "8081:8081"
+    env_file: ./Hub/.env
+    environment:
+      - NODE_ENV=production
+    depends_on:
+      - mongo
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8081/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  frontend:
+    build:
+      context: ./dp-uptime-frontend
+      args:
+        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY}
+        VITE_API_BASE: ${VITE_API_BASE:-http://localhost:5000}
+        VITE_WS_URL: ${VITE_WS_URL:-ws://localhost:8081}
+        VITE_TREASURY_ADDRESS: ${VITE_TREASURY_ADDRESS}
+        VITE_SOLANA_NETWORK: ${VITE_SOLANA_NETWORK:-devnet}
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+      - hub
+    restart: unless-stopped
+
+  validator:
+    build: ./Validators
+    env_file: ./Validators/.env
+    environment:
+      - WS_URL=ws://hub:8081
+    depends_on:
+      - hub
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+volumes:
+  mongo_data:
